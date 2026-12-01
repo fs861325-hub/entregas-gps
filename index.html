@@ -61,6 +61,8 @@
   .nota.ambar { background:var(--ambar-bg); color:var(--ambar); }
   .nota.rojo { background:var(--rojo-bg); color:var(--rojo); font-weight:600; }
   .nota.azul { background:var(--azul-bg); color:#1e3a8a; }
+  .nota.verde { background:var(--verde-bg); color:var(--verde); }
+  .nota.gris { background:var(--fondo); color:var(--tenue); }
   .patente { font-size:22px; font-weight:700; letter-spacing:1px; flex:1; }
   .estados { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .estados button.activa { background:var(--marca); border-color:var(--marca); color:#fff; font-weight:600; }
@@ -146,6 +148,11 @@
   <!-- ENTREGA: paso 2 -->
   <div class="tarjeta paso entrega oculto" id="pasoEntrega">
     <h2 id="peEquipo">—</h2>
+    <div id="peEstado" class="nota gris">Consultando el equipo en Pointer…</div>
+    <div class="fila oculto" id="peComandoFila" style="margin-top:6px">
+      <button type="button" class="chico" id="peDespertar">📡 Localizar equipo</button>
+      <span class="tenue" id="peComando"></span>
+    </div>
     <div id="peAfuera" class="nota rojo oculto"></div>
     <button class="chico oculto" id="peIrRetiro" style="margin-top:6px">Es una devolución → registrar RETIRO</button>
     <label for="reparto">Reparto</label>
@@ -348,7 +355,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
   var CLAVE_LS = 'entregasApp.v1', CLAVE_FOTO = 'entregasApp.foto.';   // claves propias: no se mezclan con otras páginas
   var REFRESCO_MS = 60000;
   var $ = function (id) { return document.getElementById(id); };
-  var E = { api: '', operador: '', modo: 'entrega', movs: {}, equipos: [], repartos: [], operadores: [], cola: [] };
+  var E = { api: '', operador: '', modo: 'entrega', movs: {}, equipos: [], repartos: [], operadores: [], cola: [], comando: false };
   var indice = indexarEquipos([]);
   var enviando = false, redMal = false, ultimo = { texto: '', t: 0 }, ultimoRefresco = 0;
   var stream = null, detector = null, lienzo = null, audio = null;
@@ -444,7 +451,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     ultimoRefresco = Date.now();
     return llamar({ accion: 'ent_inicio' }).then(function (j) {
       redMal = false;
-      E.equipos = j.equipos || []; E.repartos = j.repartos || []; E.operadores = j.operadores || [];
+      E.equipos = j.equipos || []; E.repartos = j.repartos || []; E.operadores = j.operadores || []; E.comando = !!j.comando;
       var movs = {};
       (j.movs || []).forEach(function (m) { movs[m.prestamo] = m; });
       E.movs = movs;
@@ -506,9 +513,57 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     if (afuera) $('peAfuera').textContent = '⚠ Figura ENTREGADO al reparto ' + afuera.reparto + ' (' + afuera.patente + ') desde ' +
       diaHora(afuera.entregaHora) + '. Si está volviendo, registrá el retiro.';
     $('reparto').value = ''; $('chofer').value = ''; $('peObs').value = ''; $('patente').value = '';
-    pintarFoto('pe'); pintarReparto();
+    pintarFoto('pe'); pintarReparto(); consultarEstado(eq);
     aviso(afuera ? 'repetido' : 'ok', 'ENTREGA · ' + eq.nombre, 'Completá el reparto y confirmá', true);
     setTimeout(function () { $('reparto').focus(); }, 50);
+  }
+
+  // ---------- estado del equipo en Pointer (batería y último reporte) ----------
+  function haceTexto(ms) {
+    var min = Math.round((Date.now() - ms) / 60000);
+    return min < 1 ? 'recién' : min < 60 ? 'hace ' + min + ' min' : min < 1440 ? 'hace ' + Math.round(min / 60) + ' h'
+      : 'hace ' + Math.round(min / 1440) + ' días';
+  }
+  function voltTexto(j) {
+    return j.volt === null || j.volt === undefined ? 'batería sin dato'
+      : String(j.volt.toFixed(2)).replace('.', ',') + ' V' + (j.pct !== null && j.pct !== undefined ? ' (' + Math.round(j.pct) + ' %)' : '');
+  }
+  function consultarEstado(eq) {
+    var pedido = actual, el = $('peEstado');
+    el.className = 'nota gris'; el.textContent = 'Consultando el equipo en Pointer…';
+    $('peComandoFila').classList.add('oculto'); $('peComando').textContent = '';
+    llamar({ accion: 'ent_estado_equipo', equipo: eq.nombre, idEquipo: eq.id }).then(function (j) {
+      if (actual !== pedido) return;                       // ya se cerró o se abrió otro equipo
+      var ubic = j.ubicacion ? diaHora(j.ubicacion) + ' (' + haceTexto(j.ubicacion) + ')' : 'nunca';
+      if (j.nivel === 'ok') { el.className = 'nota verde'; el.textContent = '🔋 ' + voltTexto(j) + ' · ubicación ' + ubic; }
+      else if (j.nivel === 'bajo') { el.className = 'nota ambar'; el.textContent = '⚠ Batería baja: ' + voltTexto(j) + ' · ubicación ' + ubic + '. Conviene darle otro.'; }
+      else if (j.nivel === 'sin_ubicacion') { el.className = 'nota rojo'; el.textContent = '⚠ No informa ubicación hoy · última ' + ubic + ' · ' + voltTexto(j) + '. Conviene darle otro.'; }
+      else if (j.nivel === 'sin_datos') { el.className = 'nota gris'; el.textContent = 'Este equipo no figura en Pointer.'; }
+      else { el.className = 'nota gris'; el.textContent = 'No se pudo consultar Pointer: ' + (j.aviso || 'sin respuesta') + '.'; }
+      $('peComandoFila').classList.toggle('oculto', !(j.comando && (j.nivel === 'bajo' || j.nivel === 'sin_ubicacion')));
+    }).catch(function () {
+      if (actual !== pedido) return;
+      el.className = 'nota gris'; el.textContent = 'Sin conexión: no se pudo consultar Pointer (la entrega se puede registrar igual).';
+    });
+  }
+
+  /** Manda el comando «despertar / pedir posición» y sigue su estado unos minutos. */
+  function despertar(equipo, idEquipo, mostrar) {
+    mostrar('Enviando comando…');
+    llamar({ accion: 'ent_comando', equipo: equipo, idEquipo: idEquipo }).then(function (j) {
+      var vueltas = 0;
+      mostrar('Comando enviado · esperando respuesta del equipo…');
+      (function seguir() {
+        llamar({ accion: 'ent_comando_estado', rowId: j.rowId }).then(function (st) {
+          if (st.recibido) { mostrar('✓ ' + j.comando + ': recibido por el equipo' + (st.fecha ? ' a las ' + hora(st.fecha) : '') +
+                                     '. La posición nueva puede tardar 1–2 min.'); pitido('ok'); return; }
+          if (++vueltas < 24) { mostrar(j.comando + ': ' + st.texto + '…'); setTimeout(seguir, 5000); }
+          else mostrar('El equipo no respondió en 2 min: puede estar apagado, sin batería o sin señal.');
+        }).catch(function () {
+          if (++vueltas < 24) setTimeout(seguir, 5000); else mostrar('No se pudo confirmar el comando (sin conexión).');
+        });
+      })();
+    }).catch(function (e) { mostrar('No se pudo enviar: ' + e.message); });
   }
 
   function repartoHabitual(num) {
@@ -732,9 +787,13 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     var ul = $('listaAfuera'); ul.textContent = '';
     afuera.forEach(function (m) {
       var hs = horasDesde(m.entregaHora, ahora);
+      var sinReporte = E.comando && m.alerta.indexOf('SIN REPORTE') >= 0;
       item(ul, hs >= 12 ? 'viejo' : '', m.alerta ? ['a', '!'] : null, m.equipo,
            'R ' + m.reparto + ' · ' + m.patente + ' · ' + diaHora(m.entregaHora) + ' · ' + hs + ' h · ' + m.entregaOp +
-           (pend[m.prestamo] ? ' · ⏳' : '') + (m.alerta ? ' · ' + m.alerta : ''), null,
+           (pend[m.prestamo] ? ' · ⏳' : '') + (m.alerta ? ' · ' + m.alerta : ''),
+           sinReporte ? ['📡', function () {
+             despertar(m.equipo, m.idEquipo, function (t) { aviso('', m.equipo, t, true); });
+           }] : null,
            function () { if (!actual) abrir(interpretar(m.equipo, indice), 'Lista', 'retiro'); });
     });
     if (!afuera.length) ul.innerHTML = '<li class="tenue">No hay equipos afuera.</li>';
@@ -905,6 +964,10 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
   $('prConfirmar').onclick = confirmarRetiro;
   $('peCancelar').onclick = function () { cerrarPaso(); aviso('', 'Cancelado', null, true); };
   $('prCancelar').onclick = function () { cerrarPaso(); aviso('', 'Cancelado', null, true); };
+  $('peDespertar').onclick = function () {
+    var eq = actual && actual.eq;
+    if (eq) despertar(eq.nombre, eq.id, function (t) { $('peComando').textContent = t; });
+  };
   $('peIrRetiro').onclick = function () { var eq = actual.eq, o = actual.origen; cerrarPaso(); abrir(eq, o, 'retiro'); };
   Array.prototype.forEach.call(document.querySelectorAll('.estados button'), function (b) {
     b.onclick = function () { actual.estado = b.dataset.e; pintarEstados(); };
