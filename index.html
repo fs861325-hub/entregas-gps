@@ -541,10 +541,22 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
       else if (j.nivel === 'sin_datos') { el.className = 'nota gris'; el.textContent = 'Este equipo no figura en Pointer.'; }
       else { el.className = 'nota gris'; el.textContent = 'No se pudo consultar Pointer: ' + (j.aviso || 'sin respuesta') + '.'; }
       $('peComandoFila').classList.toggle('oculto', !(j.comando && (j.nivel === 'bajo' || j.nivel === 'sin_ubicacion')));
-    }).catch(function () {
+    }).catch(function (e) {
       if (actual !== pedido) return;
-      el.className = 'nota gris'; el.textContent = 'Sin conexión: no se pudo consultar Pointer (la entrega se puede registrar igual).';
+      el.className = 'nota gris';
+      el.textContent = 'No se pudo consultar Pointer: ' + motivoError(e) + ' (la entrega se puede registrar igual).';
     });
+  }
+
+  /** Explica por qué falló un pedido a la planilla. */
+  function motivoError(e) {
+    if (e && e.servidor) {
+      return /desconocida/i.test(e.message)
+        ? 'la planilla no conoce esta consulta: falta actualizar Entregas.gs o publicar una nueva versión'
+        : 'la planilla respondió «' + e.message + '»';
+    }
+    if (e && e.name === 'SyntaxError') return 'la planilla devolvió una página en vez de datos (suele faltar autorizar el script o publicar la nueva versión)';
+    return navigator.onLine === false ? 'el teléfono está sin conexión' : 'no hubo respuesta de la planilla';
   }
 
   /** Manda el comando «despertar / pedir posición» y sigue su estado unos minutos. */
@@ -563,7 +575,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
           if (++vueltas < 24) setTimeout(seguir, 5000); else mostrar('No se pudo confirmar el comando (sin conexión).');
         });
       })();
-    }).catch(function (e) { mostrar('No se pudo enviar: ' + e.message); });
+    }).catch(function (e) { mostrar('No se pudo enviar: ' + motivoError(e)); });
   }
 
   function repartoHabitual(num) {
