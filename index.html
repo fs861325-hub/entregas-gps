@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#12203a">
+<title>Entregas y retiros de GPS</title>
+<style>
+  :root { --fondo:#f2f4f8; --panel:#fff; --texto:#1c2533; --tenue:#6a7486; --borde:#dfe4ec; --marca:#12203a;
+          --azul:#2563eb; --azul-bg:#dbeafe; --verde:#15803d; --verde-bg:#dcfce7; --ambar:#b45309; --ambar-bg:#fef3c7;
+          --rojo:#b91c1c; --rojo-bg:#fee2e2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--fondo);
+         color:var(--texto); -webkit-tap-highlight-color:transparent; }
+  header { background:var(--marca); color:#fff; padding:10px 14px; display:flex; align-items:center; gap:10px; }
+  body.modo-entrega header { background:#1e40af; }
+  body.modo-retiro header { background:#166534; }
+  header h1 { font-size:16px; margin:0; flex:1; font-weight:600; }
+  header small { display:block; font-weight:400; opacity:.8; font-size:12px; }
+  button { font:inherit; border:1px solid var(--borde); background:var(--panel); color:var(--texto);
+           border-radius:10px; padding:10px 14px; }
+  button:active { filter:brightness(.93); }
+  button:disabled { opacity:.45; }
+  button.primario { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:600; }
+  button.verde { background:var(--verde); border-color:var(--verde); color:#fff; font-weight:600; }
+  button.chico { padding:6px 10px; font-size:13px; border-radius:8px; }
+  button.grande { width:100%; padding:14px; font-size:18px; }
+  header button { background:transparent; color:#fff; border-color:rgba(255,255,255,.35); }
+  main { max-width:560px; margin:0 auto; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  .tarjeta { background:var(--panel); border:1px solid var(--borde); border-radius:14px; padding:12px; }
+  .modos { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .modos button { padding:14px 6px; font-size:18px; font-weight:700; }
+  .modos button.activa[data-modo="entrega"] { background:var(--azul); border-color:var(--azul); color:#fff; }
+  .modos button.activa[data-modo="retiro"] { background:var(--verde); border-color:var(--verde); color:#fff; }
+  #visor { position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio:4/3; max-height:34vh; }
+  #visor video { width:100%; height:100%; object-fit:cover; display:block; }
+  #visor .centro { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+                   justify-content:center; gap:10px; color:#fff; text-align:center; padding:16px; }
+  #mira { position:absolute; inset:18% 24%; border:3px solid rgba(255,255,255,.8); border-radius:16px; display:none; }
+  #visor.foto #mira { inset:6%; border-style:dashed; border-color:#facc15; }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .25s; }
+  #linterna { position:absolute; right:8px; bottom:8px; display:none; }
+  #aviso { border-radius:14px; padding:12px 14px; font-weight:600; font-size:19px; text-align:center;
+           background:var(--panel); border:1px solid var(--borde); min-height:54px; }
+  #aviso small { display:block; font-weight:400; font-size:13px; }
+  #aviso.ok { background:var(--verde-bg); color:var(--verde); border-color:#86efac; }
+  #aviso.repetido { background:var(--ambar-bg); color:var(--ambar); border-color:#fcd34d; }
+  #aviso.error { background:var(--rojo-bg); color:var(--rojo); border-color:#fca5a5; }
+  .fila { display:flex; gap:8px; align-items:center; }
+  .fila > * { min-width:0; }
+  select, input { font:inherit; padding:10px; border:1px solid var(--borde); border-radius:10px; background:#fff;
+                  color:var(--texto); width:100%; }
+  label { display:block; font-size:13px; color:var(--tenue); margin:10px 0 4px; }
+  #numero { flex:1; font-size:20px; font-weight:600; }
+  #familia { width:auto; }
+  .paso h2 { margin:0; font-size:22px; }
+  .paso h2 small { font-size:13px; color:var(--tenue); font-weight:400; margin-left:6px; }
+  .paso.entrega { border:2px solid var(--azul); }
+  .paso.retiro { border:2px solid var(--verde); }
+  .nota { border-radius:10px; padding:8px 10px; margin-top:8px; font-size:14px; }
+  .nota.ambar { background:var(--ambar-bg); color:var(--ambar); }
+  .nota.rojo { background:var(--rojo-bg); color:var(--rojo); font-weight:600; }
+  .nota.azul { background:var(--azul-bg); color:#1e3a8a; }
+  .patente { font-size:22px; font-weight:700; letter-spacing:1px; flex:1; }
+  .estados { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .estados button.activa { background:var(--marca); border-color:var(--marca); color:#fff; font-weight:600; }
+  .estados button.activa[data-e="OK"] { background:var(--verde); border-color:var(--verde); }
+  .foto { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .foto img { width:84px; height:63px; object-fit:cover; border-radius:8px; border:1px solid var(--borde); display:none; }
+  .foto img.si { display:block; }
+  .acciones { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-top:12px; }
+  .contadores { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; }
+  .contadores b { display:block; font-size:24px; }
+  .contadores span { font-size:12px; color:var(--tenue); }
+  nav { display:flex; gap:6px; }
+  nav button { flex:1; padding:8px 4px; font-size:14px; }
+  nav button.activa { background:var(--marca); color:#fff; border-color:var(--marca); }
+  .lista { margin:10px 0 0; padding:0; list-style:none; max-height:50vh; overflow:auto; }
+  .lista li { display:flex; align-items:center; gap:8px; padding:8px 2px; border-top:1px solid var(--borde); }
+  .lista li > div { flex:1; }
+  .lista li b { display:block; }
+  .lista li small { color:var(--tenue); }
+  .lista li.viejo b { color:var(--rojo); }
+  .lista li.anulado { opacity:.45; text-decoration:line-through; }
+  .etq { font-size:11px; font-weight:700; padding:2px 6px; border-radius:6px; margin-right:4px; }
+  .etq.e { background:var(--azul-bg); color:#1e3a8a; }
+  .etq.r { background:var(--verde-bg); color:var(--verde); }
+  .etq.a { background:var(--rojo-bg); color:var(--rojo); }
+  .tenue { color:var(--tenue); font-size:13px; }
+  #red { font-size:12px; text-align:center; color:var(--tenue); }
+  #red.mal { color:var(--rojo); font-weight:600; }
+  .oculto { display:none !important; }
+</style>
+</head>
+<body class="modo-entrega">
+<header>
+  <h1>Entregas y retiros de GPS<small id="subtitulo">—</small></h1>
+  <button class="chico" id="btnOperador">Operador</button>
+</header>
+
+<main id="pantallaConfig" class="oculto">
+  <div class="tarjeta">
+    <b>Conectar con la planilla</b>
+    <p class="tenue">Pegá la dirección de la aplicación web de la planilla «Entregas GPS» (termina en <code>/exec</code>). Se pide una sola vez en cada teléfono.</p>
+    <input id="apiUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <p><button class="primario grande" id="btnConectar">Conectar</button></p>
+    <div id="configError" class="tenue"></div>
+  </div>
+</main>
+
+<main id="pantallaOperador" class="oculto">
+  <div class="tarjeta">
+    <b>¿Quién registra?</b>
+    <p class="tenue">Cada entrega y cada retiro queda firmado con este nombre.</p>
+    <select id="selOperador"></select>
+    <input id="otroOperador" class="oculto" placeholder="Nombre y apellido" autocomplete="off" style="margin-top:8px">
+    <p><button class="primario grande" id="btnElegirOperador">Empezar</button></p>
+  </div>
+</main>
+
+<main id="pantallaLector" class="oculto">
+  <div class="modos">
+    <button data-modo="entrega" class="activa">↗ ENTREGA</button>
+    <button data-modo="retiro">↘ RETIRO</button>
+  </div>
+
+  <div id="visor">
+    <video id="video" playsinline muted></video>
+    <div id="mira"></div>
+    <div id="flash"></div>
+    <div class="centro" id="visorCentro">
+      <button class="primario" id="btnCamara">📷  Iniciar cámara</button>
+      <div class="tenue" id="camaraError" style="color:#cbd5e1"></div>
+    </div>
+    <button class="chico" id="linterna">🔦</button>
+  </div>
+
+  <div id="aviso">Escaneá el QR del equipo</div>
+
+  <form class="fila tarjeta" id="formManual">
+    <select id="familia"></select>
+    <input id="numero" inputmode="numeric" pattern="[0-9]*" placeholder="N° a mano" autocomplete="off">
+    <button class="primario" type="submit">Buscar</button>
+  </form>
+
+  <!-- ENTREGA: paso 2 -->
+  <div class="tarjeta paso entrega oculto" id="pasoEntrega">
+    <h2 id="peEquipo">—</h2>
+    <div id="peAfuera" class="nota rojo oculto"></div>
+    <button class="chico oculto" id="peIrRetiro" style="margin-top:6px">Es una devolución → registrar RETIRO</button>
+    <label for="reparto">Reparto</label>
+    <input id="reparto" inputmode="numeric" list="listaRepartos" autocomplete="off" placeholder="Ej. 5019">
+    <datalist id="listaRepartos"></datalist>
+    <label>Patente</label>
+    <div class="fila" id="pePatenteFija">
+      <span class="patente" id="pePatente">—</span>
+      <button class="chico" type="button" id="btnCambiarPatente">Salió con otra unidad</button>
+    </div>
+    <input id="patente" class="oculto" autocomplete="off" placeholder="Patente de la unidad que sale" style="text-transform:uppercase">
+    <div id="peNotaReparto" class="nota oculto"></div>
+    <label for="chofer">Chofer (opcional)</label>
+    <input id="chofer" autocomplete="off" placeholder="Apellido">
+    <div class="foto">
+      <button type="button" class="chico" id="peFoto">📸 Sacar foto</button>
+      <img id="peFotoImg" alt="">
+      <a href="#" class="tenue" id="peSinFoto">seguir sin foto</a>
+    </div>
+    <div id="peFotoNota" class="tenue" style="margin-top:4px">Foto del equipo en la mano del chofer o con la unidad de fondo.</div>
+    <label for="peObs">Observaciones (opcional)</label>
+    <input id="peObs" autocomplete="off">
+    <div class="acciones">
+      <button type="button" id="peCancelar">Cancelar</button>
+      <button type="button" class="primario" id="peConfirmar">Confirmar ENTREGA</button>
+    </div>
+  </div>
+
+  <!-- RETIRO: paso 2 -->
+  <div class="tarjeta paso retiro oculto" id="pasoRetiro">
+    <h2 id="prEquipo">—</h2>
+    <div id="prInfo" class="nota azul"></div>
+    <label>¿Cómo vuelve?</label>
+    <div class="estados">
+      <button type="button" data-e="OK">✔ OK</button>
+      <button type="button" data-e="DAÑADO">Dañado</button>
+      <button type="button" data-e="SIN CARGADOR">Sin cargador</button>
+      <button type="button" data-e="SIN BATERÍA">Sin batería</button>
+    </div>
+    <div class="foto">
+      <button type="button" class="chico" id="prFoto">📸 Sacar foto</button>
+      <img id="prFotoImg" alt="">
+      <span class="tenue" id="prFotoNota">opcional (obligatoria si vuelve dañado)</span>
+    </div>
+    <label for="prObs">Observaciones (opcional)</label>
+    <input id="prObs" autocomplete="off">
+    <div class="acciones">
+      <button type="button" id="prCancelar">Cancelar</button>
+      <button type="button" class="verde" id="prConfirmar">Confirmar RETIRO</button>
+    </div>
+  </div>
+  <input type="file" id="archivoFoto" accept="image/*" capture="environment" class="oculto">
+
+  <div class="tarjeta contadores">
+    <div><b id="cAfuera">0</b><span>afuera ahora</span></div>
+    <div><b id="cEntregas">0</b><span>entregas del turno</span></div>
+    <div><b id="cRetiros">0</b><span>retiros del turno</span></div>
+  </div>
+  <div id="red">—</div>
+
+  <div class="tarjeta">
+    <nav>
+      <button data-vista="afuera" class="activa">Afuera</button>
+      <button data-vista="turno">Este turno</button>
+    </nav>
+    <div id="vista-afuera">
+      <ul class="lista" id="listaAfuera"></ul>
+      <button id="btnCopiar" style="width:100%;margin-top:8px">Copiar lista de equipos afuera</button>
+      <p class="tenue">Tocá un equipo de la lista para registrar su retiro aunque no se pueda leer el QR.</p>
+    </div>
+    <div id="vista-turno" class="oculto"><ul class="lista" id="listaTurno"></ul></div>
+  </div>
+  <p class="tenue" style="text-align:center">
+    <a href="#" id="btnDesconectar">Cambiar la dirección de la planilla</a>
+  </p>
+</main>
+
+<script>/*CONFIG*/</script>
+
+<script id="logica">
+// ═════════════ Lógica pura (sin pantalla): se puede probar por separado ═════════════
+function limpiarId(valor) {
+  var texto = String(valor == null ? '' : valor).trim();
+  var m = texto.match(/\d+/);
+  return m ? m[0] : texto;
+}
+function partirNombre(texto) {
+  var m = String(texto == null ? '' : texto).trim().match(/^([A-Za-zÁÉÍÓÚÑáéíóúñ]+)[\s_.-]*(\d+)$/);
+  if (!m) return null;
+  var familia = m[1].toUpperCase(), numero = parseInt(m[2], 10);
+  return { familia: familia, numero: numero, nombre: familia + ' ' + numero };
+}
+function indexarEquipos(equipos) {
+  var porId = {}, porNombre = {};
+  (equipos || []).forEach(function (e) {
+    var p = partirNombre(e.nombre);
+    if (!p) return;
+    var eq = { id: String(e.id), nombre: p.nombre, familia: p.familia, numero: p.numero };
+    porId[limpiarId(e.id)] = eq;
+    porNombre[p.nombre] = eq;
+  });
+  return { porId: porId, porNombre: porNombre };
+}
+/** Acepta etiquetas viejas ('RAMOS19|844183CT'), solo ID o solo nombre. */
+function interpretar(texto, indice) {
+  texto = String(texto || '').trim();
+  var nombre = null, id = '';
+  if (texto.indexOf('|') >= 0) {
+    var partes = texto.split('|');
+    nombre = partirNombre(partes[0]);
+    id = partes.slice(1).join('|').trim();
+  } else {
+    nombre = partirNombre(texto);
+    if (!nombre) id = texto;
+  }
+  var eq = (id && indice.porId[limpiarId(id)]) || (nombre && indice.porNombre[nombre.nombre]) || null;
+  if (eq && !nombre) nombre = { nombre: eq.nombre, familia: eq.familia, numero: eq.numero };
+  if (eq && !id) id = eq.id;
+  var clave = nombre ? nombre.nombre : 'ID ' + limpiarId(id);
+  return { clave: clave, nombre: clave, id: id, familia: nombre ? nombre.familia : '',
+           numero: nombre ? nombre.numero : null, conocido: !!eq };
+}
+
+function normPatente(p) { return String(p == null ? '' : p).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+/** Turno de un momento (hora del teléfono): 06-14, 14-22 o 22-06; el de 22-06 es del día en que empieza. */
+function turnoDe(fecha) {
+  var h = fecha.getHours();
+  var turno = h >= 6 && h < 14 ? '06-14' : h >= 14 && h < 22 ? '14-22' : '22-06';
+  var base = new Date(fecha.getTime() - (h < 6 ? 6 * 3600000 : 0));
+  function dd(n) { return (n < 10 ? '0' : '') + n; }
+  var inicio = new Date(base.getFullYear(), base.getMonth(), base.getDate(), turno === '06-14' ? 6 : turno === '14-22' ? 14 : 22);
+  return { turno: turno, fechaTurno: dd(base.getDate()) + '/' + dd(base.getMonth() + 1) + '/' + base.getFullYear(),
+           desde: inicio.getTime(), hasta: inicio.getTime() + 8 * 3600000 };
+}
+
+function copiar(o) { return JSON.parse(JSON.stringify(o)); }
+
+/** Préstamo abierto (AFUERA) de un equipo, o null. */
+function afueraDe(movs, equipo) {
+  var abiertos = Object.keys(movs).map(function (k) { return movs[k]; })
+    .filter(function (m) { return m.estado === 'AFUERA' && m.equipo === equipo; })
+    .sort(function (a, b) { return a.entregaHora - b.entregaHora; });
+  return abiertos.length ? abiertos[abiertos.length - 1] : null;
+}
+
+/** Aplica una operación (entregar, retirar, anular, foto) sobre los préstamos. Igual a lo que hace la planilla. */
+function aplicarOp(movs, op) {
+  var k, m;
+  if (op.tipo === 'entregar') {
+    if (movs[op.uid]) return movs;
+    var t = turnoDe(new Date(op.hora));
+    movs[op.uid] = { prestamo: op.uid, estado: 'AFUERA', fechaTurno: t.fechaTurno, turno: t.turno, equipo: op.equipo,
+                     idEquipo: op.idEquipo || '', reparto: op.reparto, patente: normPatente(op.patente), chofer: op.chofer || '',
+                     alerta: op.alertaLocal || '', entregaHora: op.hora, entregaOp: op.operador, retiroHora: 0, retiroOp: '',
+                     retiroEstado: '', retiroId: '', fotoE: false, fotoR: false };
+  } else if (op.tipo === 'retirar') {
+    for (k in movs) if (movs[k].retiroId === op.uid) return movs;
+    m = (op.prestamo && movs[op.prestamo] && movs[op.prestamo].estado === 'AFUERA') ? movs[op.prestamo] : afueraDe(movs, op.equipo);
+    if (!m) {
+      var t2 = turnoDe(new Date(op.hora));
+      m = movs[op.uid] = { prestamo: op.uid, estado: 'DEVUELTO', fechaTurno: t2.fechaTurno, turno: t2.turno, equipo: op.equipo,
+                           idEquipo: op.idEquipo || '', reparto: '', patente: '', chofer: '', alerta: 'RETIRO SIN ENTREGA',
+                           entregaHora: 0, entregaOp: '', fotoE: false, fotoR: false };
+    }
+    m.estado = 'DEVUELTO'; m.retiroHora = op.hora; m.retiroOp = op.operador; m.retiroEstado = op.estado; m.retiroId = op.uid;
+  } else if (op.tipo === 'anular') {
+    if (op.que === 'entrega') {
+      if (movs[op.ref] && movs[op.ref].estado === 'AFUERA') movs[op.ref].estado = 'ANULADO';
+    } else {
+      for (k in movs) {
+        m = movs[k];
+        if (m.retiroId !== op.ref) continue;
+        if (m.alerta.indexOf('RETIRO SIN ENTREGA') >= 0) m.estado = 'ANULADO';
+        else { m.estado = 'AFUERA'; m.retiroHora = 0; m.retiroOp = ''; m.retiroEstado = ''; m.retiroId = ''; m.fotoR = false; }
+      }
+    }
+  } else if (op.tipo === 'foto') {
+    for (k in movs) {
+      if (op.que === 'entrega' && movs[k].prestamo === op.ref) movs[k].fotoE = true;
+      if (op.que === 'retiro' && movs[k].retiroId === op.ref) movs[k].fotoR = true;
+    }
+  }
+  return movs;
+}
+
+/** Lo que se ve: lo último que mandó la planilla + lo que todavía está en la cola del teléfono. */
+function vista(base, cola) {
+  var movs = copiar(base || {});
+  (cola || []).forEach(function (op) { aplicarOp(movs, op); });
+  return movs;
+}
+
+function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; }
+</script>
+
+<script>
+// ═════════════ Pantalla ═════════════
+(function () {
+  var CLAVE_LS = 'entregasApp.v1', CLAVE_FOTO = 'entregasApp.foto.';   // claves propias: no se mezclan con otras páginas
+  var REFRESCO_MS = 60000;
+  var $ = function (id) { return document.getElementById(id); };
+  var E = { api: '', operador: '', modo: 'entrega', movs: {}, equipos: [], repartos: [], operadores: [], cola: [] };
+  var indice = indexarEquipos([]);
+  var enviando = false, redMal = false, ultimo = { texto: '', t: 0 }, ultimoRefresco = 0;
+  var stream = null, detector = null, lienzo = null, audio = null;
+  var actual = null;        // { eq, modo, foto (dataURL), sinFoto, estado, prestamo }
+
+  function guardar() { try { localStorage.setItem(CLAVE_LS, JSON.stringify(E)); } catch (e) {} }
+  function cargar() {
+    try {
+      var d = JSON.parse(localStorage.getItem(CLAVE_LS) || 'null');
+      if (d) for (var k in E) if (d[k] !== undefined) E[k] = d[k];
+    } catch (e) {}
+  }
+  function nuevoUid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  function llamar(datos) {
+    return fetch(E.api, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                          body: JSON.stringify(datos) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) { var er = new Error((j && j.error) || 'Respuesta inesperada'); er.servidor = true; throw er; }
+        return j;
+      });
+  }
+
+  // ---------- avisos ----------
+  function pitido(tipo) {
+    try {
+      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = tipo === 'ok' ? 1100 : tipo === 'repetido' ? 520 : 240;
+      g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + (tipo === 'ok' ? 0.09 : 0.28));
+    } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate(tipo === 'ok' ? 60 : [80, 60, 80]);
+  }
+  function aviso(tipo, titulo, detalle, sinSonido) {
+    var a = $('aviso');
+    a.className = tipo || '';
+    a.textContent = titulo;
+    if (detalle) { var s = document.createElement('small'); s.textContent = detalle; a.appendChild(s); }
+    if (!sinSonido) pitido(tipo);
+  }
+  function hora(ms) { var d = new Date(ms); return d.toTimeString().slice(0, 5); }
+  function diaHora(ms) { var d = new Date(ms); return d.getDate() + '/' + (d.getMonth() + 1) + ' ' + hora(ms); }
+
+  // ---------- cola de envíos (se guarda en el teléfono; sin señal no se pierde nada) ----------
+  function encolar(op) { E.cola.push(op); guardar(); pintar(); sincronizar(); }
+
+  function pedidoDe(op) {
+    if (op.tipo === 'entregar') return { accion: 'ent_entregar', mov: op };
+    if (op.tipo === 'retirar') return { accion: 'ent_retirar', mov: op };
+    if (op.tipo === 'anular') return { accion: 'ent_anular', tipo: op.que, uid: op.ref };
+    var img = null;
+    try { img = localStorage.getItem(CLAVE_FOTO + op.que + '.' + op.ref); } catch (e) {}
+    return img ? { accion: 'ent_foto', tipo: op.que, uid: op.ref, imagen: img } : null;
+  }
+
+  function sincronizar() {
+    if (enviando || !E.api) return;
+    var op = E.cola[0];
+    if (!op) {
+      pintarRed();
+      if (Date.now() - ultimoRefresco > REFRESCO_MS) refrescar();
+      return;
+    }
+    var pedido = pedidoDe(op);
+    if (!pedido) { E.cola.shift(); guardar(); return sincronizar(); }      // foto que ya no está en el teléfono
+    enviando = true; pintarRed();
+    llamar(pedido).then(function (j) {
+      redMal = false;
+      E.cola.shift();
+      aplicarOp(E.movs, op);
+      if (op.tipo === 'entregar' && E.movs[op.uid]) {
+        E.movs[op.uid].alerta = j.alerta || '';
+        if (j.turno) { E.movs[op.uid].turno = j.turno.turno; E.movs[op.uid].fechaTurno = j.turno.fechaTurno; }
+      }
+      if (op.tipo === 'foto') { try { localStorage.removeItem(CLAVE_FOTO + op.que + '.' + op.ref); } catch (e) {} }
+    }, function (er) {
+      if (er.servidor && !(op.tipo === 'foto' && /Todavía no está/.test(er.message))) {
+        E.cola.shift();                                     // la planilla lo rechazó: no tiene sentido reintentar
+        aviso('error', 'La planilla no aceptó un registro', er.message);
+        if (op.tipo === 'foto') { try { localStorage.removeItem(CLAVE_FOTO + op.que + '.' + op.ref); } catch (e) {} }
+      } else redMal = true;
+    }).then(function () {
+      enviando = false; guardar(); pintar();
+      if (E.cola.length) setTimeout(sincronizar, redMal ? 5000 : 50);
+    });
+  }
+  window.addEventListener('online', sincronizar);
+  setInterval(function () { pintarSubtitulo(); if (!E.cola.length) sincronizar(); }, 30000);
+
+  function refrescar(desdeConfig) {
+    ultimoRefresco = Date.now();
+    return llamar({ accion: 'ent_inicio' }).then(function (j) {
+      redMal = false;
+      E.equipos = j.equipos || []; E.repartos = j.repartos || []; E.operadores = j.operadores || [];
+      var movs = {};
+      (j.movs || []).forEach(function (m) { movs[m.prestamo] = m; });
+      E.movs = movs;
+      indice = indexarEquipos(E.equipos);
+      guardar(); llenarListas(); pintar();
+      return true;
+    }).catch(function (e) {
+      redMal = true; pintarRed();
+      if (desdeConfig) throw e;
+      return false;
+    });
+  }
+
+  // ---------- lectura ----------
+  function alLeer(texto) {
+    if (actual) return;                                    // hay un equipo abierto: se termina o se cancela primero
+    var ahora = Date.now();
+    if (texto === ultimo.texto && ahora - ultimo.t < 4000) return;
+    ultimo = { texto: texto, t: ahora };
+    abrir(interpretar(texto, indice), 'QR');
+  }
+
+  var pendienteManual = null;
+  function manual(ev) {
+    ev.preventDefault();
+    var n = parseInt($('numero').value, 10);
+    if (!(n > 0)) { $('numero').focus(); return; }
+    var nombre = $('familia').value + ' ' + n;
+    var eq = interpretar(nombre, indice);
+    if (!eq.conocido && pendienteManual !== nombre) {
+      pendienteManual = nombre;
+      aviso('error', nombre + ' no está en la lista', 'Si el número es correcto, tocá «Buscar» otra vez');
+      return;
+    }
+    pendienteManual = null; $('numero').value = ''; $('numero').blur();
+    abrir(eq, 'Manual');
+  }
+
+  function abrir(eq, origen, modoForzado) {
+    var modo = modoForzado || E.modo;
+    if (modoForzado && modoForzado !== E.modo) cambiarModo(modoForzado, true);
+    actual = { eq: eq, origen: origen, modo: modo, foto: null, sinFoto: false, estado: 'OK', patenteManual: false };
+    var movs = vista(E.movs, E.cola), afuera = afueraDe(movs, eq.nombre);
+    actual.prestamo = afuera ? afuera.prestamo : '';
+    pitido(eq.conocido ? 'ok' : 'error');
+    if (modo === 'entrega') abrirEntrega(eq, afuera); else abrirRetiro(eq, afuera);
+  }
+
+  // ---------- ENTREGA ----------
+  function abrirEntrega(eq, afuera) {
+    $('pasoRetiro').classList.add('oculto');
+    $('pasoEntrega').classList.remove('oculto');
+    $('peEquipo').innerHTML = '';
+    $('peEquipo').appendChild(document.createTextNode(eq.nombre));
+    var s = document.createElement('small'); s.textContent = eq.conocido ? eq.id : 'no está en la lista de equipos';
+    $('peEquipo').appendChild(s);
+    $('peAfuera').classList.toggle('oculto', !afuera);
+    $('peIrRetiro').classList.toggle('oculto', !afuera);
+    if (afuera) $('peAfuera').textContent = '⚠ Figura ENTREGADO al reparto ' + afuera.reparto + ' (' + afuera.patente + ') desde ' +
+      diaHora(afuera.entregaHora) + '. Si está volviendo, registrá el retiro.';
+    $('reparto').value = ''; $('chofer').value = ''; $('peObs').value = ''; $('patente').value = '';
+    pintarFoto('pe'); pintarReparto();
+    aviso(afuera ? 'repetido' : 'ok', 'ENTREGA · ' + eq.nombre, 'Completá el reparto y confirmá', true);
+    setTimeout(function () { $('reparto').focus(); }, 50);
+  }
+
+  function repartoHabitual(num) {
+    return E.repartos.filter(function (r) { return r.reparto === String(num).trim(); })[0] || null;
+  }
+
+  function pintarReparto() {
+    var num = $('reparto').value.trim(), hab = num ? repartoHabitual(num) : null, nota = $('peNotaReparto');
+    var editar = actual.patenteManual || (num && !hab);
+    $('pePatenteFija').classList.toggle('oculto', !!editar || !num);
+    $('patente').classList.toggle('oculto', !editar);
+    $('pePatente').textContent = hab ? hab.patente : '—';
+    if (hab && !$('chofer').value) $('chofer').value = hab.chofer || '';
+    var avisos = [];
+    if (num && !hab) avisos.push(['ambar', 'Reparto ' + num + ' no está en la lista: escribí la patente (queda guardada como habitual).']);
+    if (hab && actual.patenteManual) avisos.push(['ambar', 'Habitual: ' + hab.patente + '. Escribí la patente de la unidad que sale; la foto es obligatoria.']);
+    var vis = vista(E.movs, E.cola);
+    var otro = num && Object.keys(vis).map(function (k) { return vis[k]; })
+      .filter(function (m) { return m.estado === 'AFUERA' && m.reparto === num && m.equipo !== actual.eq.nombre; })[0];
+    if (otro) avisos.push(['ambar', 'El reparto ' + num + ' ya tiene ' + otro.equipo + ' afuera (desde ' + hora(otro.entregaHora) + ').']);
+    nota.className = 'nota ' + (avisos[0] ? avisos[0][0] : '');
+    nota.classList.toggle('oculto', !avisos.length);
+    nota.textContent = avisos.map(function (a) { return a[1]; }).join(' ');
+    var obligatoria = fotoObligatoria();
+    $('peSinFoto').classList.toggle('oculto', obligatoria || !!actual.foto);
+    $('peFotoNota').textContent = obligatoria ? 'Foto obligatoria: la unidad no es la habitual del reparto.'
+      : actual.sinFoto ? 'Va sin foto (queda marcado en la planilla).'
+      : 'Foto del equipo en la mano del chofer o con la unidad de fondo.';
+  }
+
+  function patenteElegida() {
+    var num = $('reparto').value.trim(), hab = repartoHabitual(num);
+    if (actual.patenteManual || !hab) return normPatente($('patente').value);
+    return hab.patente;
+  }
+  function fotoObligatoria() {
+    var hab = repartoHabitual($('reparto').value.trim());
+    return !!(hab && actual.patenteManual && normPatente($('patente').value) !== hab.patente);
+  }
+
+  function confirmarEntrega() {
+    var reparto = $('reparto').value.trim(), patente = patenteElegida();
+    if (!reparto) { aviso('error', 'Falta el reparto'); $('reparto').focus(); return; }
+    if (!patente) { aviso('error', 'Falta la patente'); $('patente').classList.remove('oculto'); $('patente').focus(); return; }
+    if (!actual.foto) {
+      if (fotoObligatoria()) { aviso('error', 'Falta la foto', 'Con una unidad distinta a la habitual la foto es obligatoria'); return; }
+      if (!actual.sinFoto && !window.confirm('¿Registrar la entrega sin foto?\nQueda marcada «SIN FOTO» en la planilla.')) return;
+      actual.sinFoto = true;
+    }
+    var movs = vista(E.movs, E.cola), afuera = afueraDe(movs, actual.eq.nombre);
+    if (afuera && !window.confirm(actual.eq.nombre + ' ya figura afuera con el reparto ' + afuera.reparto +
+        '.\n¿Registrar esta entrega igual? (queda marcada para revisar)')) return;
+    var uid = nuevoUid(), hab = repartoHabitual(reparto);
+    var alertaLocal = [!hab ? 'REPARTO NUEVO' : hab.patente !== patente ? 'PATENTE DISTINTA' : '',
+                       afuera ? 'YA FIGURABA AFUERA' : '', actual.foto ? '' : 'SIN FOTO'].filter(String).join(' · ');
+    var op = { tipo: 'entregar', uid: uid, hora: Date.now(), operador: E.operador, equipo: actual.eq.nombre,
+               idEquipo: actual.eq.id, origen: actual.origen, reparto: reparto, patente: patente,
+               chofer: $('chofer').value.trim(), obs: $('peObs').value.trim(), sinFoto: !actual.foto, alertaLocal: alertaLocal };
+    var foto = actual.foto, nombre = actual.eq.nombre;
+    if (!hab) E.repartos.push({ reparto: reparto, patente: patente, chofer: op.chofer });   // como hace la planilla
+    cerrarPaso();
+    E.cola.push(op);
+    if (foto) guardarFoto(op, 'entrega', uid, foto);
+    guardar(); pintar(); sincronizar();
+    aviso('ok', '✓ ENTREGADO ' + nombre, 'Reparto ' + reparto + ' · ' + patente + (foto ? '' : ' · sin foto'));
+  }
+
+  function guardarFoto(op, que, uid, foto) {
+    try {
+      localStorage.setItem(CLAVE_FOTO + que + '.' + uid, foto);
+      E.cola.push({ tipo: 'foto', que: que, ref: uid });
+    } catch (e) {
+      if (que === 'entrega') op.sinFoto = true;
+      aviso('error', 'No se pudo guardar la foto', 'El teléfono no tiene lugar sin conexión. El registro sí quedó.');
+    }
+  }
+
+  // ---------- RETIRO ----------
+  function abrirRetiro(eq, afuera) {
+    $('pasoEntrega').classList.add('oculto');
+    $('pasoRetiro').classList.remove('oculto');
+    $('prEquipo').textContent = eq.nombre;
+    var info = $('prInfo');
+    if (afuera) {
+      info.className = 'nota azul';
+      info.textContent = 'Entregado al reparto ' + afuera.reparto + ' · ' + afuera.patente + (afuera.chofer ? ' · ' + afuera.chofer : '') +
+        ' · ' + diaHora(afuera.entregaHora) + ' (' + afuera.entregaOp + ') · ' + horasDesde(afuera.entregaHora, Date.now()) + ' h afuera';
+    } else {
+      info.className = 'nota ambar';
+      info.textContent = 'No figura entregado. Si volvió igual, registralo: queda marcado «RETIRO SIN ENTREGA».';
+    }
+    actual.estado = 'OK';
+    $('prObs').value = '';
+    pintarEstados(); pintarFoto('pr');
+    aviso(afuera ? 'ok' : 'repetido', 'RETIRO · ' + eq.nombre, afuera ? 'Elegí cómo vuelve y confirmá' : 'No figuraba entregado', true);
+  }
+  function pintarEstados() {
+    Array.prototype.forEach.call(document.querySelectorAll('.estados button'), function (b) {
+      b.classList.toggle('activa', b.dataset.e === actual.estado);
+    });
+    $('prFotoNota').textContent = actual.foto ? 'foto lista' : actual.estado === 'DAÑADO' ? 'obligatoria: vuelve dañado' : 'opcional';
+  }
+  function confirmarRetiro() {
+    if (actual.estado === 'DAÑADO' && !actual.foto) { aviso('error', 'Falta la foto', 'Si vuelve dañado, sacale una foto'); return; }
+    var uid = nuevoUid();
+    var op = { tipo: 'retirar', uid: uid, hora: Date.now(), operador: E.operador, equipo: actual.eq.nombre,
+               idEquipo: actual.eq.id, prestamo: actual.prestamo, estado: actual.estado, obs: $('prObs').value.trim() };
+    var foto = actual.foto, nombre = actual.eq.nombre, estado = actual.estado;
+    cerrarPaso();
+    E.cola.push(op);
+    if (foto) guardarFoto(op, 'retiro', uid, foto);
+    guardar(); pintar(); sincronizar();
+    aviso(estado === 'OK' ? 'ok' : 'repetido', '✓ RETIRADO ' + nombre, estado === 'OK' ? 'Vuelve OK' : 'Vuelve ' + estado);
+  }
+
+  function cerrarPaso() {
+    actual = null;
+    $('pasoEntrega').classList.add('oculto'); $('pasoRetiro').classList.add('oculto');
+    $('visor').classList.remove('foto');
+    ultimo = { texto: '', t: 0 };
+  }
+
+  // ---------- fotos ----------
+  function comprimir(fuente, ancho, alto) {
+    var escala = Math.min(1, 1024 / Math.max(ancho, alto));
+    var c = document.createElement('canvas');
+    c.width = Math.round(ancho * escala); c.height = Math.round(alto * escala);
+    c.getContext('2d').drawImage(fuente, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.7);
+  }
+  function sacarFoto(pref) {
+    var v = $('video');
+    if (stream && v.readyState >= 2 && v.videoWidth) {
+      actual.foto = comprimir(v, v.videoWidth, v.videoHeight);
+      $('flash').style.opacity = 0.9; setTimeout(function () { $('flash').style.opacity = 0; }, 120);
+      pitido('ok');
+      despuesFoto(pref);
+    } else {
+      fotoPara = pref; $('archivoFoto').value = ''; $('archivoFoto').click();
+    }
+  }
+  var fotoPara = null;
+  function desdeArchivo() {
+    var f = $('archivoFoto').files && $('archivoFoto').files[0];
+    if (!f || !actual) return;
+    var url = URL.createObjectURL(f), img = new Image();
+    img.onload = function () {
+      actual.foto = comprimir(img, img.naturalWidth, img.naturalHeight);
+      URL.revokeObjectURL(url); despuesFoto(fotoPara);
+    };
+    img.src = url;
+  }
+  function despuesFoto(pref) {
+    actual.sinFoto = false;
+    pintarFoto(pref);
+    if (pref === 'pe') pintarReparto(); else pintarEstados();
+  }
+  function pintarFoto(pref) {
+    var img = $(pref + 'FotoImg');
+    img.classList.toggle('si', !!actual.foto);
+    if (actual.foto) img.src = actual.foto; else img.removeAttribute('src');
+    $(pref + 'Foto').textContent = actual.foto ? '📸 Repetir foto' : '📸 Sacar foto';
+    $('visor').classList.toggle('foto', !!stream);
+  }
+
+  // ---------- anular ----------
+  function anular(m, que) {
+    var texto = que === 'entrega' ? 'la ENTREGA de ' + m.equipo + ' (reparto ' + m.reparto + ', ' + hora(m.entregaHora) + ')'
+                                  : 'el RETIRO de ' + m.equipo + ' (' + hora(m.retiroHora) + ')';
+    if (!window.confirm('¿Anular ' + texto + '?\nQueda en la planilla como anulado.')) return;
+    var ref = que === 'entrega' ? m.prestamo : m.retiroId;
+    var enCola = E.cola.filter(function (op) { return op.uid === ref; })[0];
+    if (enCola) {                     // todavía no se había enviado: se saca de la cola y listo
+      E.cola = E.cola.filter(function (op) { return op.uid !== ref && op.ref !== ref; });
+      try { localStorage.removeItem(CLAVE_FOTO + que + '.' + ref); } catch (e) {}
+      guardar(); pintar();
+    } else encolar({ tipo: 'anular', que: que, ref: ref, uid: nuevoUid() });
+    aviso('repetido', 'Anulado', texto);
+  }
+
+  // ---------- pantalla ----------
+  function pintarSubtitulo() {
+    var t = turnoDe(new Date());
+    $('subtitulo').textContent = (E.operador || 'sin operador') + ' · turno ' + t.turno + ' del ' + t.fechaTurno;
+  }
+  function pintarRed() {
+    var p = E.cola.length, el = $('red');
+    el.className = redMal ? 'mal' : '';
+    el.textContent = redMal && p ? '⚠ Sin conexión: ' + p + ' sin enviar. Quedan en el teléfono y se envían solos.'
+      : redMal ? '⚠ Sin conexión con la planilla (se muestra lo último que se vio)'
+      : p ? '⏳ Enviando ' + p + '…' : '✓ Todo guardado en la planilla · actualizado ' + hora(ultimoRefresco || Date.now());
+  }
+  function pendientes() {
+    var p = {};
+    E.cola.forEach(function (op) { p[op.uid] = true; if (op.ref) p[op.ref] = true; });
+    return p;
+  }
+  function item(lista, clases, etiqueta, titulo, detalle, boton, alTocar) {
+    var li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
+    if (clases) li.className = clases;
+    if (etiqueta) { var e = document.createElement('span'); e.className = 'etq ' + etiqueta[0]; e.textContent = etiqueta[1]; b.appendChild(e); }
+    b.appendChild(document.createTextNode(titulo));
+    s.textContent = detalle;
+    d.appendChild(b); d.appendChild(s); li.appendChild(d);
+    if (alTocar) d.onclick = alTocar;
+    if (boton) { var q = document.createElement('button'); q.className = 'chico'; q.textContent = boton[0]; q.onclick = boton[1]; li.appendChild(q); }
+    lista.appendChild(li);
+  }
+  function pintar() {
+    pintarSubtitulo();
+    var movs = vista(E.movs, E.cola), lista = Object.keys(movs).map(function (k) { return movs[k]; });
+    var ahora = Date.now(), t = turnoDe(new Date()), pend = pendientes();
+    var afuera = lista.filter(function (m) { return m.estado === 'AFUERA'; })
+      .sort(function (a, b) { return a.entregaHora - b.entregaHora; });
+    var entregas = lista.filter(function (m) { return m.entregaHora >= t.desde && m.entregaHora < t.hasta; });
+    var retiros = lista.filter(function (m) { return m.retiroHora >= t.desde && m.retiroHora < t.hasta; });
+    $('cAfuera').textContent = afuera.length;
+    $('cEntregas').textContent = entregas.filter(function (m) { return m.estado !== 'ANULADO'; }).length;
+    $('cRetiros').textContent = retiros.filter(function (m) { return m.estado !== 'ANULADO'; }).length;
+
+    var ul = $('listaAfuera'); ul.textContent = '';
+    afuera.forEach(function (m) {
+      var hs = horasDesde(m.entregaHora, ahora);
+      item(ul, hs >= 12 ? 'viejo' : '', m.alerta ? ['a', '!'] : null, m.equipo,
+           'R ' + m.reparto + ' · ' + m.patente + ' · ' + diaHora(m.entregaHora) + ' · ' + hs + ' h · ' + m.entregaOp +
+           (pend[m.prestamo] ? ' · ⏳' : '') + (m.alerta ? ' · ' + m.alerta : ''), null,
+           function () { if (!actual) abrir(interpretar(m.equipo, indice), 'Lista', 'retiro'); });
+    });
+    if (!afuera.length) ul.innerHTML = '<li class="tenue">No hay equipos afuera.</li>';
+
+    var ut = $('listaTurno'); ut.textContent = '';
+    var eventos = [];
+    entregas.forEach(function (m) { eventos.push({ t: m.entregaHora, m: m, que: 'entrega' }); });
+    retiros.forEach(function (m) { eventos.push({ t: m.retiroHora, m: m, que: 'retiro' }); });
+    eventos.sort(function (a, b) { return b.t - a.t; }).forEach(function (ev) {
+      var m = ev.m, anulado = m.estado === 'ANULADO' && (ev.que === 'entrega' || m.alerta.indexOf('RETIRO SIN ENTREGA') >= 0);
+      var puede = !anulado && (ev.que === 'retiro' || m.estado === 'AFUERA');
+      var ref = ev.que === 'entrega' ? m.prestamo : m.retiroId;
+      item(ut, anulado ? 'anulado' : '', ev.que === 'entrega' ? ['e', 'ENTREGA'] : ['r', 'RETIRO'], m.equipo,
+           hora(ev.t) + (m.reparto ? ' · R ' + m.reparto + ' · ' + m.patente : '') +
+           (ev.que === 'retiro' ? ' · ' + m.retiroEstado + ' · ' + m.retiroOp : ' · ' + m.entregaOp) +
+           ((ev.que === 'entrega' ? m.fotoE : m.fotoR) ? ' · 📸' : '') + (pend[ref] ? ' · ⏳' : '') +
+           (m.alerta ? ' · ' + m.alerta : ''),
+           puede ? ['Anular', function () { anular(m, ev.que); }] : null);
+    });
+    if (!eventos.length) ut.innerHTML = '<li class="tenue">Todavía no hay movimientos en este turno.</li>';
+    pintarRed();
+  }
+
+  function llenarListas() {
+    var familias = ['RAMOS'];
+    E.equipos.forEach(function (e) { var p = partirNombre(e.nombre); if (p && familias.indexOf(p.familia) < 0) familias.push(p.familia); });
+    var sel = $('familia'), previo = sel.value; sel.textContent = '';
+    familias.forEach(function (f) { var o = document.createElement('option'); o.textContent = f; sel.appendChild(o); });
+    if (previo) sel.value = previo;
+    var dl = $('listaRepartos'); dl.textContent = '';
+    E.repartos.forEach(function (r) { var o = document.createElement('option'); o.value = r.reparto; o.label = r.patente; dl.appendChild(o); });
+    var so = $('selOperador'); so.textContent = '';
+    E.operadores.concat(['Otro…']).forEach(function (n) { var o = document.createElement('option'); o.textContent = n; so.appendChild(o); });
+    if (E.operador && E.operadores.indexOf(E.operador) >= 0) so.value = E.operador;
+    $('otroOperador').classList.toggle('oculto', so.value !== 'Otro…');
+  }
+
+  function cambiarModo(modo, sinAviso) {
+    E.modo = modo; guardar();
+    document.body.className = 'modo-' + modo;
+    Array.prototype.forEach.call(document.querySelectorAll('.modos button'), function (b) { b.classList.toggle('activa', b.dataset.modo === modo); });
+    if (actual && actual.modo !== modo) cerrarPaso();
+    if (!sinAviso) aviso('', modo === 'entrega' ? 'ENTREGA: escaneá el equipo que sale' : 'RETIRO: escaneá el equipo que vuelve', null, true);
+  }
+
+  // ---------- cámara ----------
+  function cargarJsQR() {
+    return new Promise(function (ok, mal) {
+      if (window.jsQR) return ok();
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+      s.onload = ok; s.onerror = function () { mal(new Error('No se pudo cargar el lector de respaldo.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function iniciarCamara() {
+    $('camaraError').textContent = 'Abriendo la cámara…';
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('camaraError').textContent = 'Este navegador no deja usar la cámara desde acá. Podés cargar los equipos a mano.';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' },
+                                                                 width: { ideal: 1280 }, height: { ideal: 720 } } })
+      .then(function (s) { stream = s; var v = $('video'); v.srcObject = s; return v.play(); })
+      .then(function () {
+        if (!('BarcodeDetector' in window)) return cargarJsQR();
+        return window.BarcodeDetector.getSupportedFormats().then(function (f) {
+          if (f.indexOf('qr_code') >= 0) detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+          else return cargarJsQR();
+        });
+      })
+      .then(function () {
+        $('visorCentro').classList.add('oculto'); $('mira').style.display = 'block';
+        var pista = stream.getVideoTracks()[0], cap = pista.getCapabilities ? pista.getCapabilities() : {};
+        if (cap.torch) {
+          var luz = false, b = $('linterna');
+          b.style.display = 'block';
+          b.onclick = function () { luz = !luz; pista.applyConstraints({ advanced: [{ torch: luz }] }).catch(function () {}); };
+        }
+        bucle();
+      })
+      .catch(function (e) {
+        if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+        var bloqueada = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        $('camaraError').textContent = bloqueada
+          ? 'No hay permiso para usar la cámara. Tocá el candado de la barra de direcciones → Permisos → Cámara → Permitir, y recargá.'
+          : 'No se pudo abrir la cámara: ' + (e && e.message || e);
+      });
+  }
+  function bucle() {
+    if (!stream) return;
+    var v = $('video'), paso;
+    if (v.readyState < 2 || actual) { setTimeout(bucle, 200); return; }       // con un equipo abierto no se lee
+    if (detector) {
+      paso = detector.detect(v).then(function (cs) { cs.forEach(function (c) { if (c.rawValue) alLeer(c.rawValue); }); });
+    } else {
+      paso = new Promise(function (ok) {
+        var escala = Math.min(1, 640 / v.videoWidth), w = Math.round(v.videoWidth * escala), h = Math.round(v.videoHeight * escala);
+        lienzo = lienzo || document.createElement('canvas');
+        lienzo.width = w; lienzo.height = h;
+        var ctx = lienzo.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(v, 0, 0, w, h);
+        var r = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        if (r && r.data) alLeer(r.data);
+        ok();
+      });
+    }
+    paso.catch(function () {}).then(function () { setTimeout(bucle, 120); });
+  }
+
+  // ---------- arranque ----------
+  function mostrar(p) {
+    ['config', 'operador', 'lector'].forEach(function (n) {
+      $('pantalla' + n.charAt(0).toUpperCase() + n.slice(1)).classList.toggle('oculto', n !== p);
+    });
+    $('btnOperador').classList.toggle('oculto', p !== 'lector');
+  }
+  function conectar() {
+    var url = $('apiUrl').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
+      $('configError').textContent = 'La dirección tiene que empezar con https://script.google.com/ y terminar en /exec';
+      return;
+    }
+    E.api = url; $('configError').textContent = 'Conectando…';
+    refrescar(true).then(function () { guardar(); siguiente(); }).catch(function (e) {
+      E.api = '';
+      $('configError').textContent = 'No se pudo conectar (' + e.message + '). Revisá la dirección y que la aplicación web esté implementada.';
+    });
+  }
+  function siguiente() {
+    if (!E.api) return mostrar('config');
+    if (!E.operador) { llenarListas(); return mostrar('operador'); }
+    mostrar('lector'); llenarListas(); pintar();
+  }
+  function elegirOperador() {
+    var v = $('selOperador').value;
+    var nombre = v === 'Otro…' || !v ? $('otroOperador').value.trim() : v;
+    if (!nombre) { $('otroOperador').classList.remove('oculto'); $('otroOperador').focus(); return; }
+    E.operador = nombre; guardar(); siguiente();
+  }
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/google/.test(location.hostname)) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+
+  cargar();
+  if (window.API_URL) E.api = window.API_URL;
+  var enHash = /[#&]api=([^&]+)/.exec(location.hash || '');
+  if (enHash) E.api = decodeURIComponent(enHash[1]);
+  indice = indexarEquipos(E.equipos);
+  cambiarModo(E.modo || 'entrega', true);
+
+  $('btnConectar').onclick = conectar;
+  $('btnCamara').onclick = iniciarCamara;
+  $('btnOperador').onclick = function () { llenarListas(); mostrar('operador'); };
+  $('selOperador').onchange = function () { $('otroOperador').classList.toggle('oculto', $('selOperador').value !== 'Otro…'); };
+  $('btnElegirOperador').onclick = elegirOperador;
+  $('formManual').onsubmit = manual;
+  $('reparto').oninput = function () { actual.patenteManual = false; $('chofer').value = ''; pintarReparto(); };
+  $('patente').oninput = pintarReparto;
+  $('btnCambiarPatente').onclick = function () { actual.patenteManual = true; pintarReparto(); $('patente').focus(); };
+  $('peFoto').onclick = function () { sacarFoto('pe'); };
+  $('prFoto').onclick = function () { sacarFoto('pr'); };
+  $('archivoFoto').onchange = desdeArchivo;
+  $('peSinFoto').onclick = function (ev) { ev.preventDefault(); actual.sinFoto = true; pintarReparto(); };
+  $('peConfirmar').onclick = confirmarEntrega;
+  $('prConfirmar').onclick = confirmarRetiro;
+  $('peCancelar').onclick = function () { cerrarPaso(); aviso('', 'Cancelado', null, true); };
+  $('prCancelar').onclick = function () { cerrarPaso(); aviso('', 'Cancelado', null, true); };
+  $('peIrRetiro').onclick = function () { var eq = actual.eq, o = actual.origen; cerrarPaso(); abrir(eq, o, 'retiro'); };
+  Array.prototype.forEach.call(document.querySelectorAll('.estados button'), function (b) {
+    b.onclick = function () { actual.estado = b.dataset.e; pintarEstados(); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.modos button'), function (b) {
+    b.onclick = function () { cambiarModo(b.dataset.modo); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (b) {
+    b.onclick = function () {
+      Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (x) { x.classList.toggle('activa', x === b); });
+      ['afuera', 'turno'].forEach(function (v) { $('vista-' + v).classList.toggle('oculto', v !== b.dataset.vista); });
+    };
+  });
+  $('btnDesconectar').onclick = function (ev) { ev.preventDefault(); $('apiUrl').value = E.api; mostrar('config'); };
+  $('btnCopiar').onclick = function () {
+    var movs = vista(E.movs, E.cola), ahora = Date.now();
+    var filas = Object.keys(movs).map(function (k) { return movs[k]; }).filter(function (m) { return m.estado === 'AFUERA'; })
+      .sort(function (a, b) { return a.entregaHora - b.entregaHora; })
+      .map(function (m) { return m.equipo + ' - R ' + m.reparto + ' - ' + m.patente + ' - ' + diaHora(m.entregaHora) + ' (' + horasDesde(m.entregaHora, ahora) + ' h)'; });
+    var texto = 'GPS afuera (' + filas.length + ') al ' + diaHora(ahora) + ':\n' + filas.join('\n'), b = $('btnCopiar');
+    function hecho() { b.textContent = '✓ Copiado'; setTimeout(function () { b.textContent = 'Copiar lista de equipos afuera'; }, 1800); }
+    function respaldo() {
+      var t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); hecho(); } catch (e) {} document.body.removeChild(t);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(hecho, respaldo);
+    else respaldo();
+  };
+
+  if (E.api) { siguiente(); refrescar(false).then(function () { if (E.operador) pintar(); sincronizar(); }); }
+  else mostrar('config');
+})();
+</script>
+</body>
+</html>
