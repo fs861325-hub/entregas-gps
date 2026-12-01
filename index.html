@@ -63,6 +63,8 @@
   .nota.azul { background:var(--azul-bg); color:#1e3a8a; }
   .nota.verde { background:var(--verde-bg); color:var(--verde); }
   .nota.gris { background:var(--fondo); color:var(--tenue); }
+  .nota b.conclusion { display:block; font-size:15px; }
+  .nota small.detalle { display:block; margin-top:2px; opacity:.9; }
   .patente { font-size:22px; font-weight:700; letter-spacing:1px; flex:1; }
   .estados { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .estados button.activa { background:var(--marca); border-color:var(--marca); color:#fff; font-weight:600; }
@@ -149,8 +151,8 @@
   <div class="tarjeta paso entrega oculto" id="pasoEntrega">
     <h2 id="peEquipo">—</h2>
     <div id="peEstado" class="nota gris">Consultando el equipo en Pointer…</div>
-    <div class="fila oculto" id="peComandoFila" style="margin-top:6px">
-      <button type="button" class="chico" id="peDespertar">📡 Localizar equipo</button>
+    <div class="fila oculto" id="peComandoFila" style="margin-top:6px;align-items:flex-start">
+      <button type="button" class="chico" id="peDespertar" style="white-space:nowrap;flex-shrink:0">📡 Localizar equipo</button>
       <span class="tenue" id="peComando"></span>
     </div>
     <div id="peAfuera" class="nota rojo oculto"></div>
@@ -528,19 +530,42 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     return j.volt === null || j.volt === undefined ? 'batería sin dato'
       : String(j.volt.toFixed(2)).replace('.', ',') + ' V' + (j.pct !== null && j.pct !== undefined ? ' (' + Math.round(j.pct) + ' %)' : '');
   }
+  /** Conclusión a partir del último reporte: si transmitió hace poco, está encendido; si no, se estima
+   *  la causa con la última batería. Devuelve {color, titulo, detalle, localizar}. */
+  function conclusion(j) {
+    if (!j.encontrado) return { color: 'gris', titulo: 'Este equipo no figura en Pointer.', detalle: '', localizar: false };
+    var limite = (j.limiteMin || 45) * 60000, bajo = j.voltajeBajo || 3.8;
+    var bat = voltTexto(j), conVolt = j.volt !== null && j.volt !== undefined;
+    var tx = j.transmision ? diaHora(j.transmision) + ' (' + haceTexto(j.transmision) + ')' : 'nunca';
+    var ub = j.ubicacion ? diaHora(j.ubicacion) + ' (' + haceTexto(j.ubicacion) + ')' : 'nunca';
+    var detalle = '🔋 ' + bat + ' · transmisión ' + tx + ' · ubicación ' + ub;
+    if (j.transmision && Date.now() - j.transmision <= limite) {
+      if (j.nivel === 'bajo') return { color: 'ambar', titulo: '🟠 Encendido, pero con batería baja · conviene darle otro', detalle: detalle, localizar: false };
+      if (j.nivel === 'sin_ubicacion') return { color: 'ambar', titulo: '🟠 Encendido, pero no informa ubicación de hoy (sin GPS: suele pasar bajo techo)', detalle: detalle, localizar: true };
+      return { color: 'verde', titulo: '🟢 Encendido · transmitió ' + haceTexto(j.transmision), detalle: detalle, localizar: false };
+    }
+    var causa = !conVolt ? 'apagado, sin batería o sin señal'
+      : j.volt < bajo ? 'probablemente se descargó (la última batería era baja)'
+      : 'apagado o sin señal (la última batería estaba bien)';
+    return { color: 'rojo', titulo: (j.transmision ? '🔴 No transmite desde ' + haceTexto(j.transmision) : '🔴 Nunca transmitió') + ' → ' + causa +
+             '. Probá 📡 Localizar equipo.', detalle: detalle, localizar: true };
+  }
+
   function consultarEstado(eq) {
     var pedido = actual, el = $('peEstado');
     el.className = 'nota gris'; el.textContent = 'Consultando el equipo en Pointer…';
     $('peComandoFila').classList.add('oculto'); $('peComando').textContent = '';
     llamar({ accion: 'ent_estado_equipo', equipo: eq.nombre, idEquipo: eq.id }).then(function (j) {
       if (actual !== pedido) return;                       // ya se cerró o se abrió otro equipo
-      var ubic = j.ubicacion ? diaHora(j.ubicacion) + ' (' + haceTexto(j.ubicacion) + ')' : 'nunca';
-      if (j.nivel === 'ok') { el.className = 'nota verde'; el.textContent = '🔋 ' + voltTexto(j) + ' · ubicación ' + ubic; }
-      else if (j.nivel === 'bajo') { el.className = 'nota ambar'; el.textContent = '⚠ Batería baja: ' + voltTexto(j) + ' · ubicación ' + ubic + '. Conviene darle otro.'; }
-      else if (j.nivel === 'sin_ubicacion') { el.className = 'nota rojo'; el.textContent = '⚠ No informa ubicación hoy · última ' + ubic + ' · ' + voltTexto(j) + '. Conviene darle otro.'; }
-      else if (j.nivel === 'sin_datos') { el.className = 'nota gris'; el.textContent = 'Este equipo no figura en Pointer.'; }
-      else { el.className = 'nota gris'; el.textContent = 'No se pudo consultar Pointer: ' + (j.aviso || 'sin respuesta') + '.'; }
-      $('peComandoFila').classList.toggle('oculto', !(j.comando && (j.nivel === 'bajo' || j.nivel === 'sin_ubicacion')));
+      el.textContent = '';
+      if (j.nivel === 'error') { el.className = 'nota gris'; el.textContent = 'No se pudo consultar Pointer: ' + (j.aviso || 'sin respuesta') + '.'; return; }
+      var c = conclusion(j), b = document.createElement('b'), d = document.createElement('small');
+      el.className = 'nota ' + c.color;
+      b.className = 'conclusion'; b.textContent = c.titulo; el.appendChild(b);
+      if (c.detalle) { d.className = 'detalle'; d.textContent = c.detalle; el.appendChild(d); }
+      // el botón está siempre que el equipo figure en Pointer; se destaca cuando hace falta
+      $('peComandoFila').classList.toggle('oculto', !(j.comando && j.encontrado));
+      $('peDespertar').className = c.localizar ? 'chico primario' : 'chico';
     }).catch(function (e) {
       if (actual !== pedido) return;
       el.className = 'nota gris';
