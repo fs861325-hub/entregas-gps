@@ -47,6 +47,9 @@
   #aviso.repetido { background:var(--ambar-bg); color:var(--ambar); border-color:#fcd34d; }
   #aviso.error { background:var(--rojo-bg); color:var(--rojo); border-color:#fca5a5; }
   .fila { display:flex; gap:8px; align-items:center; }
+  .fondoCual { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
+  .cajaCual { background:var(--panel); border-radius:14px; padding:16px; width:100%; max-width:420px; display:flex; flex-direction:column; gap:10px; }
+  .cajaCual small { display:block; font-size:13px; font-weight:400; color:var(--tenue); margin-top:2px; }
   .fila > * { min-width:0; }
   select, input { font:inherit; padding:10px; border:1px solid var(--borde); border-radius:10px; background:#fff;
                   color:var(--texto); width:100%; }
@@ -248,15 +251,31 @@ function partirNombre(texto) {
   return { familia: familia, numero: numero, nombre: familia + ' ' + numero };
 }
 function indexarEquipos(equipos) {
-  var porId = {}, porNombre = {};
+  var porId = {}, porNombre = {}, porNumero = {};
   (equipos || []).forEach(function (e) {
     var p = partirNombre(e.nombre);
     if (!p) return;
     var eq = { id: String(e.id), nombre: p.nombre, familia: p.familia, numero: p.numero };
     porId[limpiarId(e.id)] = eq;
     porNombre[p.nombre] = eq;
+    (porNumero[p.numero] = porNumero[p.numero] || []).push(eq);
   });
-  return { porId: porId, porNombre: porNombre };
+  Object.keys(porNumero).forEach(function (n) {
+    porNumero[n].sort(function (a, b) { return (a.familia !== 'RAMOS') - (b.familia !== 'RAMOS') || (a.familia < b.familia ? -1 : 1); });
+  });
+  return { porId: porId, porNombre: porNombre, porNumero: porNumero };
+}
+/** Equipos de la lista que puede ser lo escrito: 'RAMOS 15' → [RAMOS 15]; 'R 15' → los de familias que empiezan
+ *  con R; '15' → todos los 15 (RAMOS 15, FARMACIA 15…). null si no parece nombre ni número. */
+function opcionesDe(texto, indice) {
+  texto = String(texto || '').trim();
+  var porNumero = indice.porNumero || {}, p = partirNombre(texto);
+  if (p) {
+    if (indice.porNombre[p.nombre]) return [indice.porNombre[p.nombre]];
+    return (porNumero[p.numero] || []).filter(function (e) { return e.familia.indexOf(p.familia) === 0; });
+  }
+  if (/^\d{1,4}$/.test(texto)) return (porNumero[parseInt(texto, 10)] || []).slice();
+  return null;
 }
 /** Acepta etiquetas viejas ('RAMOS19|844183CT'), solo ID o solo nombre. */
 function interpretar(texto, indice) {
@@ -264,10 +283,17 @@ function interpretar(texto, indice) {
   var nombre = null, id = '';
   if (texto.indexOf('|') >= 0) {
     var partes = texto.split('|');
-    nombre = partirNombre(partes[0]);
+    var ops1 = opcionesDe(partes[0], indice);
+    nombre = ops1 && ops1.length === 1 ? partirNombre(ops1[0].nombre) : ops1 && ops1.length ? null : partirNombre(partes[0]);
     id = partes.slice(1).join('|').trim();
   } else {
-    nombre = partirNombre(texto);
+    var ops = opcionesDe(texto, indice);
+    if (ops && ops.length > 1) {                       // 15 → RAMOS 15 o FARMACIA 15: se pregunta
+      var t = texto.toUpperCase();
+      return { clave: t, nombre: t, id: '', familia: '', numero: null, conocido: false, ambiguo: true,
+               opciones: ops.map(function (e) { return e.nombre; }) };
+    }
+    nombre = ops && ops.length ? partirNombre(ops[0].nombre) : partirNombre(texto);
     if (!nombre) id = texto;
   }
   var eq = (id && indice.porId[limpiarId(id)]) || (nombre && indice.porNombre[nombre.nombre]) || null;
@@ -469,7 +495,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
 
   // ---------- lectura ----------
   function alLeer(texto) {
-    if (actual) return;                                    // hay un equipo abierto: se termina o se cancela primero
+    if (actual || eligiendo) return;                       // hay un equipo abierto: se termina o se cancela primero
     var ahora = Date.now();
     if (texto === ultimo.texto && ahora - ultimo.t < 4000) return;
     ultimo = { texto: texto, t: ahora };
@@ -492,7 +518,32 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     abrir(eq, 'Manual');
   }
 
+  /** Número que coincide con más de un equipo: en RETIRO, si uno solo está afuera, es ese; si no, se pregunta. */
+  var eligiendo = false;
+  function elegirCual(eq, origen, modoForzado) {
+    var modo = modoForzado || E.modo, movs = vista(E.movs, E.cola);
+    var fuera = eq.opciones.filter(function (n) { return afueraDe(movs, n); });
+    if (modo === 'retiro' && fuera.length === 1) return abrir(interpretar(fuera[0], indice), origen, modoForzado);
+    pitido('error'); eligiendo = true;
+    var fondo = document.createElement('div'), caja = document.createElement('div'), h = document.createElement('b');
+    fondo.className = 'fondoCual'; caja.className = 'cajaCual';
+    h.textContent = '«' + eq.nombre + '» coincide con más de un equipo. ¿Cuál es?';
+    caja.appendChild(h);
+    function cerrar() { eligiendo = false; document.body.removeChild(fondo); }
+    eq.opciones.forEach(function (n) {
+      var a = afueraDe(movs, n), b = document.createElement('button'), sm = document.createElement('small');
+      b.className = 'grande'; b.textContent = n;
+      sm.textContent = a ? 'afuera · reparto ' + a.reparto + ' (' + a.patente + ')' : 'en la oficina';
+      b.appendChild(sm);
+      b.onclick = function () { cerrar(); abrir(interpretar(n, indice), origen, modoForzado); };
+      caja.appendChild(b);
+    });
+    var c = document.createElement('button'); c.textContent = 'Cancelar'; c.onclick = cerrar; caja.appendChild(c);
+    fondo.appendChild(caja); document.body.appendChild(fondo);
+  }
+
   function abrir(eq, origen, modoForzado) {
+    if (eq.ambiguo) return elegirCual(eq, origen, modoForzado);
     var modo = modoForzado || E.modo;
     if (modoForzado && modoForzado !== E.modo) cambiarModo(modoForzado, true);
     actual = { eq: eq, origen: origen, modo: modo, foto: null, sinFoto: false, estado: 'OK', patenteManual: false };
@@ -559,6 +610,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
       if (actual !== pedido) return;                       // ya se cerró o se abrió otro equipo
       el.textContent = '';
       if (j.nivel === 'error') { el.className = 'nota gris'; el.textContent = 'No se pudo consultar Pointer: ' + (j.aviso || 'sin respuesta') + '.'; return; }
+      if (j.nivel === 'sin_id') { el.className = 'nota ambar'; el.textContent = '🟠 ' + (j.aviso || 'El equipo no está en la hoja Equipos.'); return; }
       var c = conclusion(j), b = document.createElement('b'), d = document.createElement('small');
       el.className = 'nota ' + c.color;
       b.className = 'conclusion'; b.textContent = c.titulo; el.appendChild(b);
