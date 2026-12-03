@@ -533,7 +533,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     eq.opciones.forEach(function (n) {
       var a = afueraDe(movs, n), b = document.createElement('button'), sm = document.createElement('small');
       b.className = 'grande'; b.textContent = n;
-      sm.textContent = a ? 'afuera · reparto ' + a.reparto + ' (' + a.patente + ')' : 'en la oficina';
+      sm.textContent = a ? 'afuera · reparto ' + a.reparto + ' (' + a.patente + ')' : 'sin entrega abierta';
       b.appendChild(sm);
       b.onclick = function () { cerrar(); abrir(interpretar(n, indice), origen, modoForzado); };
       caja.appendChild(b);
@@ -585,7 +585,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
    *  la causa con la última batería. Devuelve {color, titulo, detalle, localizar}. */
   function conclusion(j) {
     if (!j.encontrado) return { color: 'gris', titulo: 'Este equipo no figura en Pointer.', detalle: '', localizar: false };
-    var limite = (j.limiteMin || 45) * 60000, bajo = j.voltajeBajo || 3.8;
+    var limite = (j.limiteMin || 45) * 60000, bajo = j.voltajeBajo || 3.7;
     var bat = voltTexto(j), conVolt = j.volt !== null && j.volt !== undefined;
     var tx = j.transmision ? diaHora(j.transmision) + ' (' + haceTexto(j.transmision) + ')' : 'nunca';
     var ub = j.ubicacion ? diaHora(j.ubicacion) + ' (' + haceTexto(j.ubicacion) + ')' : 'nunca';
