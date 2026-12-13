@@ -168,10 +168,13 @@
       <span class="patente" id="pePatente">—</span>
       <button class="chico" type="button" id="btnCambiarPatente">Salió con otra unidad</button>
     </div>
-    <input id="patente" class="oculto" autocomplete="off" placeholder="Patente de la unidad que sale" style="text-transform:uppercase">
+    <input id="patente" class="oculto" autocomplete="off" list="listaPatentes" placeholder="Patente de la unidad que sale (con 3 números alcanza)" style="text-transform:uppercase">
+    <datalist id="listaPatentes"></datalist>
     <div id="peNotaReparto" class="nota oculto"></div>
     <label for="chofer">Chofer (opcional)</label>
-    <input id="chofer" autocomplete="off" placeholder="Apellido">
+    <input id="chofer" autocomplete="off" list="listaChoferes" placeholder="Apellido (con un pedazo alcanza)">
+    <datalist id="listaChoferes"></datalist>
+    <div id="peNotaMaestra" class="nota ambar oculto"></div>
     <div class="foto">
       <button type="button" class="chico" id="peFoto">📸 Sacar foto</button>
       <img id="peFotoImg" alt="">
@@ -255,7 +258,7 @@ function indexarEquipos(equipos) {
   (equipos || []).forEach(function (e) {
     var p = partirNombre(e.nombre);
     if (!p) return;
-    var eq = { id: String(e.id), nombre: p.nombre, familia: p.familia, numero: p.numero };
+    var eq = { id: String(e.id), nombre: p.nombre, familia: p.familia, numero: p.numero, fuera: String(e.fuera || '').trim(), desde: e.desde || 0 };
     porId[limpiarId(e.id)] = eq;
     porNombre[p.nombre] = eq;
     (porNumero[p.numero] = porNumero[p.numero] || []).push(eq);
@@ -305,6 +308,31 @@ function interpretar(texto, indice) {
 }
 
 function normPatente(p) { return String(p == null ? '' : p).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+/* ── Listas maestras (patentes de Pointer y choferes de la planilla): mismas reglas que la planilla ── */
+function sinAcentos(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function claveChofer(s) { return sinAcentos(s).toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' '); }
+/** {valor, aviso}: completa un pedazo si coincide con una sola patente; avisa si no está en Pointer. */
+function patenteMaestra(texto, m) {
+  var p = normPatente(texto), lista = (m && m.patentes) || [];
+  if (!p || !lista.length || lista.indexOf(p) >= 0) return { valor: p, aviso: '' };
+  var c = p.length >= 2 ? lista.filter(function (q) { return q.indexOf(p) >= 0; }) : [];
+  if (c.length === 1) return { valor: c[0], aviso: '' };
+  if (c.length > 1) return { valor: p, aviso: 'Patente incompleta: ' + c.slice(0, 4).join(' / ') + (c.length > 4 ? '…' : '') };
+  return { valor: p, aviso: 'La patente ' + p + ' no está en Pointer: revisala (se registra igual, con aviso).' };
+}
+/** {valor, aviso}: el chofer como está en la lista (otras formas y pedazos se corrigen). */
+function choferMaestro(texto, m) {
+  var t = String(texto || '').trim(), lista = (m && m.choferes) || [], formas = (m && m.formas) || {};
+  if (!t || !lista.length) return { valor: t, aviso: '' };
+  var of = formas[claveChofer(t)];
+  if (of) return { valor: of, aviso: '' };
+  var pal = sinAcentos(t).toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean);
+  var c = pal.join('').length < 2 ? [] : lista.filter(function (o) { var n = sinAcentos(o).toUpperCase(); return pal.every(function (w) { return n.indexOf(w) >= 0; }); });
+  if (c.length === 1) return { valor: c[0], aviso: '' };
+  if (c.length > 1) return { valor: t, aviso: 'Varios choferes coinciden: ' + c.slice(0, 4).join(' / ') + (c.length > 4 ? '…' : '') };
+  return { valor: t, aviso: 'El chofer «' + t + '» no está en la lista: revisalo (se registra igual, con aviso).' };
+}
 
 /** Turno de un momento (hora del teléfono): 06-14, 14-22 o 22-06; el de 22-06 es del día en que empieza. */
 function turnoDe(fecha) {
@@ -480,6 +508,7 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     return llamar({ accion: 'ent_inicio' }).then(function (j) {
       redMal = false;
       E.equipos = j.equipos || []; E.repartos = j.repartos || []; E.operadores = j.operadores || []; E.comando = !!j.comando;
+      if (j.maestras) E.maestras = j.maestras;
       var movs = {};
       (j.movs || []).forEach(function (m) { movs[m.prestamo] = m; });
       E.movs = movs;
@@ -561,13 +590,16 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     $('peEquipo').appendChild(document.createTextNode(eq.nombre));
     var s = document.createElement('small'); s.textContent = eq.conocido ? eq.id : 'no está en la lista de equipos';
     $('peEquipo').appendChild(s);
-    $('peAfuera').classList.toggle('oculto', !afuera);
+    var lista = indice.porNombre[eq.nombre], fuera = lista && lista.fuera;
+    $('peAfuera').classList.toggle('oculto', !afuera && !fuera);
     $('peIrRetiro').classList.toggle('oculto', !afuera);
-    if (afuera) $('peAfuera').textContent = '⚠ Figura ENTREGADO al reparto ' + afuera.reparto + ' (' + afuera.patente + ') desde ' +
-      diaHora(afuera.entregaHora) + '. Si está volviendo, registrá el retiro.';
+    $('peAfuera').textContent = (fuera ? '⛔ FUERA DE SERVICIO: ' + lista.fuera + '. No debería entregarse. ' : '') +
+      (afuera ? '⚠ Figura ENTREGADO al reparto ' + afuera.reparto + ' (' + afuera.patente + ') desde ' +
+      diaHora(afuera.entregaHora) + '. Si está volviendo, registrá el retiro.' : '');
     $('reparto').value = ''; $('chofer').value = ''; $('peObs').value = ''; $('patente').value = '';
+    $('peNotaMaestra').classList.add('oculto');
     pintarFoto('pe'); pintarReparto(); consultarEstado(eq);
-    aviso(afuera ? 'repetido' : 'ok', 'ENTREGA · ' + eq.nombre, 'Completá el reparto y confirmá', true);
+    aviso(afuera || fuera ? 'repetido' : 'ok', 'ENTREGA · ' + eq.nombre, fuera ? 'Equipo FUERA DE SERVICIO: ' + lista.fuera : 'Completá el reparto y confirmá', true);
     setTimeout(function () { $('reparto').focus(); }, 50);
   }
 
@@ -695,7 +727,13 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
 
   function confirmarEntrega() {
     var reparto = $('reparto').value.trim(), patente = patenteElegida();
+    var lf = indice.porNombre[actual.eq.nombre];
+    if (lf && lf.fuera && !actual.fueraOk) {
+      if (!window.confirm(actual.eq.nombre + ' está FUERA DE SERVICIO (' + lf.fuera + ').\n¿Registrar la entrega igual?')) return;
+      actual.fueraOk = true;
+    }
     if (!reparto) { aviso('error', 'Falta el reparto'); $('reparto').focus(); return; }
+    pintarMaestra(); patente = patenteElegida();
     if (!patente) { aviso('error', 'Falta la patente'); $('patente').classList.remove('oculto'); $('patente').focus(); return; }
     if (!actual.foto) {
       if (fotoObligatoria()) { aviso('error', 'Falta la foto', 'Con una unidad distinta a la habitual la foto es obligatoria'); return; }
@@ -914,6 +952,11 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
     if (previo) sel.value = previo;
     var dl = $('listaRepartos'); dl.textContent = '';
     E.repartos.forEach(function (r) { var o = document.createElement('option'); o.value = r.reparto; o.label = r.patente; dl.appendChild(o); });
+    var mae = E.maestras || {};
+    [['listaPatentes', mae.patentes], ['listaChoferes', mae.choferes]].forEach(function (x) {
+      var l = $(x[0]); l.textContent = '';
+      (x[1] || []).forEach(function (v) { var o = document.createElement('option'); o.value = v; l.appendChild(o); });
+    });
     var so = $('selOperador'); so.textContent = '';
     E.operadores.concat(['Otro…']).forEach(function (n) { var o = document.createElement('option'); o.textContent = n; so.appendChild(o); });
     if (E.operador && E.operadores.indexOf(E.operador) >= 0) so.value = E.operador;
@@ -1044,6 +1087,21 @@ function horasDesde(ms, ahora) { return Math.round((ahora - ms) / 360000) / 10; 
   $('formManual').onsubmit = manual;
   $('reparto').oninput = function () { actual.patenteManual = false; $('chofer').value = ''; pintarReparto(); };
   $('patente').oninput = pintarReparto;
+  function pintarMaestra() {
+    var av = [];
+    if (!$('patente').classList.contains('oculto') && $('patente').value.trim()) {
+      var p = patenteMaestra($('patente').value, E.maestras);
+      if (p.valor !== normPatente($('patente').value)) { $('patente').value = p.valor; pintarReparto(); }
+      if (p.aviso) av.push(p.aviso);
+    }
+    var c = choferMaestro($('chofer').value, E.maestras);
+    if (c.valor !== $('chofer').value.trim()) $('chofer').value = c.valor;
+    if (c.aviso) av.push(c.aviso);
+    $('peNotaMaestra').textContent = av.join(' ');
+    $('peNotaMaestra').classList.toggle('oculto', !av.length);
+  }
+  $('patente').onchange = pintarMaestra;
+  $('chofer').onchange = pintarMaestra;
   $('btnCambiarPatente').onclick = function () { actual.patenteManual = true; pintarReparto(); $('patente').focus(); };
   $('peFoto').onclick = function () { sacarFoto('pe'); };
   $('prFoto').onclick = function () { sacarFoto('pr'); };
